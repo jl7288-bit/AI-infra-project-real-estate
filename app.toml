@@ -53,6 +53,5 @@ max_rows = 200
 # Optional: extra instructions for the AI, in plain English.
 # Use this to fix answers that came out wrong in your evaluation.
 # Example: "Borough names are stored in capitals, like 'BRONX'."
-extra_instructions = """
-Borough names are stored in capital letters, like 'BRONX' and 'STATEN ISLAND'.
-"""
+ 
+ 
