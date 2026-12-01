@@ -1,0 +1,58 @@
+# =============================================================================
+#  app.toml · YOUR APP SETTINGS
+#  This is the only app file you edit. app.py reads it and does the rest.
+#  Same rules as project.toml: text in "quotes", lists in [brackets], # for notes.
+#
+#  The app also reads two files you already have:
+#   - project.toml               to know which tables your pipeline publishes
+#   - docs/data_dictionary.md    to know what every column means
+#  A clearer data dictionary means better answers. That's the whole lesson.
+# =============================================================================
+
+# What people see at the top of your app
+title = "Manhattan Property Screening"
+
+description = "Explore Manhattan parcels, compare reference and existing FAR, and investigate preliminary redevelopment indicators. FAR gaps are not verified available or transferable air rights."
+
+examples = [
+  "How many Manhattan parcels are in the dataset, and which PLUTO version is used?",
+  "How many parcels have a positive FAR gap under each use scenario?",
+  "Which three parcels rank highest by area proxy within each use scenario?",
+  "How many parcels cannot be compared under each use scenario?"
+]
+extra_instructions = """
+The data covers Manhattan only. The borough value is 'MN'.
+
+Use manhattan_parcels_clean for unique parcel counts.
+Use manhattan_far_summary for counts grouped by use_type and version.
+Each parcel appears in three scenarios in manhattan_far_comparison.
+Do not add counts across scenarios as if they were unique parcels.
+
+A positive far_gap is reference_far minus builtfar.
+It is a screening indicator, not verified available or transferable air rights.
+The area proxy is not confirmed buildable floor area.
+Parks and water are included; do not describe rankings as verified opportunities.
+
+For the top three parcels per scenario, use manhattan_far_ranking,
+filter screening_rank <= 3, and order by use_type, screening_rank.
+
+NULL means unknown or not comparable, not zero.
+ZAP, DOB NOW, ACRIS, ownership, and transaction data are not integrated.
+Questions requiring those sources cannot be answered from these tables.
+"""
+
+# The AI model. Free-tier Gemini models as of November 2026 (Google changes limits often):
+#   "gemini-3.5-flash-lite"  roughly 15 questions a minute, a few hundred a day (default)
+#   "gemini-3.8-flash"       smarter, but only a handful a minute and about 20 a day
+# If a model stops working, the app tries the next one in this list.
+models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"]
+
+# Guardrail: the most rows any answer can return
+max_rows = 200
+
+# Optional: extra instructions for the AI, in plain English.
+# Use this to fix answers that came out wrong in your evaluation.
+# Example: "Borough names are stored in capitals, like 'BRONX'."
+extra_instructions = """
+Borough names are stored in capital letters, like 'BRONX' and 'STATEN ISLAND'.
+"""

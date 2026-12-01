@@ -1,4 +1,4 @@
-复制下面全部内容，替换 `docs/data_dictionary.md`：
+
 
 ```markdown
 # Data dictionary
