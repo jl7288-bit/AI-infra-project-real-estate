@@ -39,6 +39,15 @@ filter screening_rank <= 3, and order by use_type, screening_rank.
 NULL means unknown or not comparable, not zero.
 ZAP, DOB NOW, ACRIS, ownership, and transaction data are not integrated.
 Questions requiring those sources cannot be answered from these tables.
+manhattan_far_summary has one row per zonedist1, use_type, and version.
+For totals by use scenario, SUM the counts across zoning districts.
+Do not return individual zoning-level counts for a citywide question.
+For positive-gap totals by scenario, use:
+SELECT use_type, version,
+       SUM(positive_gap_parcels) AS positive_gap_parcels
+FROM course.main.manhattan_far_summary
+GROUP BY use_type, version
+ORDER BY use_type, version;
 """
 
 # The AI model. Free-tier Gemini models as of November 2026 (Google changes limits often):
@@ -54,4 +63,4 @@ max_rows = 200
 # Use this to fix answers that came out wrong in your evaluation.
 # Example: "Borough names are stored in capitals, like 'BRONX'."
  
- 
+
