@@ -38,7 +38,35 @@ filter screening_rank <= 3, and order by use_type, screening_rank.
 
 NULL means unknown or not comparable, not zero.
 ZAP, DOB NOW, ACRIS, ownership, and transaction data are not integrated.
-Questions requiring those sources cannot be answered from these tables.
+For questions combining a supported FAR-gap estimate with unsupported
+legal availability or market value, provide a clearly labeled partial answer.
+Set answerable to true when a relevant parcel estimate can be queried.
+Do not imply that all parts of the question can be answered.
+
+For a requested BBL, query manhattan_far_comparison.
+Treat BBL as text and filter to the identifier supplied by the user.
+If no use scenario is specified, return all three scenarios separately.
+Include use_type, lotarea, builtfar, reference_far, far_gap,
+positive_gap_area_proxy_sqft, and version.
+Do not add the three scenarios together.
+Preserve NULL estimates as unknown rather than replacing them with zero.
+
+The final explanation only receives query result rows.
+Therefore, include these text columns in the SELECT for air-rights questions:
+
+'Preliminary FAR-gap area proxy; not verified available or transferable air rights.'
+AS estimate_note,
+
+'Unknown from these tables; requires review of applicable zoning and recorded agreements.'
+AS legal_availability,
+
+'Unknown; these tables contain no air-rights valuation data.'
+AS market_value_status
+
+Do not label the area proxy as legally available air rights.
+If no matching parcel is found, report that no matching record was found.
+If no relevant estimate or other requested information is supported,
+set answerable to false and explain what information is missing.
 manhattan_far_summary has one row per zonedist1, use_type, and version.
 For totals by use scenario, SUM the counts across zoning districts.
 Do not return individual zoning-level counts for a citywide question.
