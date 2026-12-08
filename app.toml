@@ -17,10 +17,11 @@ description = "Screen Manhattan parcels by FAR scenario, then review New Buildin
 examples = [
   "What are the five most recent New Building filings in Manhattan? Show the address, filing number, filing date, and reported status. Use distinct filing IDs.",
   "How many parcels have a positive FAR gap under each use scenario?",
-  "Which three parcels rank highest by area proxy within each use scenario?",
+ "List the top five Manhattan parcels in each use scenario (residential, commercial, and community facility) ranked by positive FAR-gap area proxy (FAR gap × lot area). Show use type, rank, address, BBL, primary zoning, lot area, built FAR, reference FAR, FAR gap, and gap area in square feet. Return 15 rows, ordered by use type and rank.",
   "Which positive-FAR-gap parcels have DOB NOW New Building filings, and what are their filing statuses?",
   "Show a map of the top 50 residential FAR-gap parcels with New Building filings.",
   "How many distinct New Building filings were filed each month in 2026?"
+  
 ]
 extra_instructions = """
 For map/location questions, SELECT latitude and longitude from the parcel tables, plus bbl and address.
@@ -59,8 +60,8 @@ It is a screening indicator, not verified available or transferable air rights.
 The area proxy is not confirmed buildable floor area.
 Water lots (BldgClass Z6, PLUTOMapID 4, or address exactly BODY OF WATER) and parking facilities (LandUse 10) are excluded from clean parcels and FAR results. Parks remain included. Do not describe rankings as verified opportunities.
 
-For the top three parcels per scenario, use manhattan_far_ranking,
-filter screening_rank <= 3, and order by use_type, screening_rank.
+For the top N parcels per scenario, use manhattan_far_ranking.
+Filter screening_rank <= N using the number requested, and order by use_type, screening_rank.
 
 NULL means unknown or not comparable, not zero.
 DOB NOW New Building filings are integrated. ZAP, ACRIS, ownership, and transaction data are not integrated.
