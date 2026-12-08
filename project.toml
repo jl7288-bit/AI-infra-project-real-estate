@@ -78,7 +78,7 @@ sql = "SELECT count(*) FROM raw WHERE builtfar IS NOT NULL AND (TRY_CAST(builtfa
 [[checks]]
 name = "one nonempty source version per snapshot"
 why = "Mixed or unidentified releases would make comparisons and provenance unclear."
-sql = "SELECT CASE WHEN count(DISTINCT version) = 1 AND count(*) FILTER (WHERE version IS NULL OR trim(version) = '') = 0 THEN 0 ELSE 1 END FROM raw"
+sql = "SELECT CASE WHEN count(DISTINCT version) = 1 AND count(*) FILTER (WHERE version IS NULL OR trim(CAST(version AS VARCHAR)) = '') = 0 THEN 0 ELSE 1 END FROM raw"
 
 # -----------------------------------------------------------------------------
 # 3. TABLES: what to build and publish to MotherDuck (at least three)
@@ -95,7 +95,7 @@ type = "socrata"
 url = "https://data.cityofnewyork.us/resource/w9ak-ipjd.json"
 columns = ["job_filing_number", "filing_status", "house_no", "street_name", "borough", "block", "lot", "bin", "job_type", "filing_date", "job_description"]
 filter = "upper(borough) = 'MANHATTAN' AND job_type = 'New Building'"
-keep_as_text = ["block", "lot", "bin"]
+keep_as_text = ["block", "lot", "bin", "house_no", "job_filing_number", "filing_status", "street_name", "borough", "job_type", "job_description"]
 max_rows = 100000
 require_complete = true
 
@@ -106,25 +106,25 @@ sql = "SELECT CASE WHEN count(*) > 0 THEN 0 ELSE 1 END FROM raw_dob"
 [[checks]]
 name = "DOB scope and filing identifiers are valid"
 sql = """SELECT count(*) FROM raw_dob WHERE
-    upper(trim(borough)) IS DISTINCT FROM 'MANHATTAN'
+    upper(trim(CAST(borough AS VARCHAR))) IS DISTINCT FROM 'MANHATTAN'
     OR job_type IS DISTINCT FROM 'New Building'
-    OR NULLIF(trim(job_filing_number), '') IS NULL"""
+    OR NULLIF(trim(CAST(job_filing_number AS VARCHAR)), '') IS NULL"""
 
 [[checks]]
 name = "DOB filing identifiers are unique"
-sql = "SELECT count(*) - count(DISTINCT trim(job_filing_number)) FROM raw_dob"
+sql = "SELECT count(*) - count(DISTINCT trim(CAST(job_filing_number AS VARCHAR))) FROM raw_dob"
 
 [[tables]]
 name = "manhattan_dob_new_buildings"
 sql = """
 WITH normalized AS (
- SELECT trim(job_filing_number) AS job_filing_number,
-   split_part(trim(job_filing_number), '-', 1) AS job_number,
-   NULLIF(trim(filing_status), '') AS filing_status,
+ SELECT trim(CAST(job_filing_number AS VARCHAR)) AS job_filing_number,
+   split_part(trim(CAST(job_filing_number AS VARCHAR)), '-', 1) AS job_number,
+   NULLIF(trim(CAST(filing_status AS VARCHAR)), '') AS filing_status,
    NULLIF(trim(concat_ws(' ', house_no, street_name)), '') AS dob_address,
    borough, block, lot, bin, job_type,
    TRY_CAST(filing_date AS TIMESTAMP) AS filing_date,
-   NULLIF(trim(job_description), '') AS job_description,
+   NULLIF(trim(CAST(job_description AS VARCHAR)), '') AS job_description,
    TRY_CAST(block AS DECIMAL(20,8)) AS block_num,
    TRY_CAST(lot AS DECIMAL(20,8)) AS lot_num
  FROM raw_dob
@@ -163,29 +163,29 @@ name = "manhattan_parcel_exclusions"
 sql = """
 SELECT CAST(CAST(bbl AS BIGINT) AS VARCHAR) AS bbl, address,
  TRY_CAST(landuse AS INTEGER) AS landuse,
- upper(trim(bldgclass)) AS bldgclass, TRY_CAST(plutomapid AS INTEGER) AS plutomapid,
+ upper(trim(CAST(bldgclass AS VARCHAR))) AS bldgclass, TRY_CAST(plutomapid AS INTEGER) AS plutomapid,
  concat_ws('; ',
  CASE WHEN TRY_CAST(landuse AS INTEGER) = 10 THEN 'parking_facility' END,
- CASE WHEN upper(trim(bldgclass)) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4
+ CASE WHEN upper(trim(CAST(bldgclass AS VARCHAR))) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4
       THEN 'water' END) AS exclusion_reason,
  version
 FROM raw
 WHERE TRY_CAST(landuse AS INTEGER) = 10
- OR upper(trim(bldgclass)) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4
+ OR upper(trim(CAST(bldgclass AS VARCHAR))) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4
 """
 
 [[tables]]
 name = "manhattan_parcels_clean"
 sql = """
 SELECT CAST(CAST(bbl AS BIGINT) AS VARCHAR) AS bbl, borough,
-    NULLIF(trim(address), '') AS address, TRY_CAST(landuse AS INTEGER) AS landuse,
-    NULLIF(upper(trim(bldgclass)), '') AS bldgclass,
+    NULLIF(trim(CAST(address AS VARCHAR)), '') AS address, TRY_CAST(landuse AS INTEGER) AS landuse,
+    NULLIF(upper(trim(CAST(bldgclass AS VARCHAR))), '') AS bldgclass,
     TRY_CAST(plutomapid AS INTEGER) AS plutomapid,
     NULLIF(upper(trim(zonedist1)), '') AS zonedist1,
     TRY_CAST(lotarea AS DOUBLE) AS lotarea, TRY_CAST(bldgarea AS DOUBLE) AS bldgarea,
     TRY_CAST(builtfar AS DOUBLE) AS builtfar, TRY_CAST(residfar AS DOUBLE) AS residfar,
     TRY_CAST(commfar AS DOUBLE) AS commfar, TRY_CAST(facilfar AS DOUBLE) AS facilfar,
-    NULLIF(trim(landmark), '') AS landmark, NULLIF(trim(histdist), '') AS histdist,
+    NULLIF(trim(CAST(landmark AS VARCHAR)), '') AS landmark, NULLIF(trim(CAST(histdist AS VARCHAR)), '') AS histdist,
     version, current_timestamp AS retrieved_at
 FROM raw
 WHERE CAST(CAST(bbl AS BIGINT) AS VARCHAR) NOT IN (SELECT bbl FROM manhattan_parcel_exclusions)
