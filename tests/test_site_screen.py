@@ -12,7 +12,7 @@ class SiteScreenTest(unittest.TestCase):
         self.con.execute("ATTACH ':memory:' AS course")
         self.con.execute("""
             CREATE TABLE course.main.manhattan_parcels_clean AS
-            SELECT '' AS bbl, '' AS address, 40.75 AS latitude, -74.0 AS longitude
+            SELECT '' AS bbl, '' AS address, 40.75::DOUBLE AS latitude, -74.0::DOUBLE AS longitude
             WHERE FALSE;
             INSERT INTO course.main.manhattan_parcels_clean VALUES
             ('1000000001', 'Target', 40.7500, -74.0),

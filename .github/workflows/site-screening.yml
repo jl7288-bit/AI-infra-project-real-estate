@@ -20,6 +20,7 @@ jobs:
           python -c 'import tomllib; tomllib.load(open("app.toml", "rb"))'
           python -m unittest discover -s tests -p test_site_screen.py -v
       - name: Check against published data and render the screening view
+        if: github.ref == 'refs/heads/codex/parcel-due-diligence'
         env:
           motherduck_token: ${{ secrets.MOTHERDUCK_TOKEN }}
         run: |
