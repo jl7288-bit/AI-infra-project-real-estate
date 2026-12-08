@@ -18,6 +18,7 @@ GitHub Actions runs `python pipeline.py` every day (see .github/workflows/pipeli
 """
 
 import os
+import re
 import sys
 import time
 import tomllib
@@ -90,7 +91,7 @@ def flatten(rows):
 # Step 1: EXTRACT, one function per kind of API
 # ----------------------------------------------------------------------------
 def extract_socrata(src):
-    """NYC Open Data and most city portals: pages of up to 1,000 rows, using $limit and $offset."""
+    """NYC Open Data: configurable pages using $limit and $offset."""
     params = {"$order": ":id"}                       # a stable order, so pages don't overlap
     if src.get("columns"):
         params["$select"] = ", ".join(src["columns"])
@@ -102,7 +103,10 @@ def extract_socrata(src):
         params["$where"] = " AND ".join(f"({w})" for w in where)
 
     max_rows = int(src.get("max_rows", 20000))
-    page_size, rows, page = min(1000, max_rows), [], 0
+    page_size = min(int(src.get("page_size", 1000)), max_rows)
+    if not 1 <= page_size <= 50000:
+        raise ValueError("page_size must be between 1 and 50000")
+    rows, page = [], 0
     while len(rows) < max_rows:
         batch = get_json(src["url"], {**params, "$limit": page_size, "$offset": page * page_size})
         rows.extend(batch)
@@ -111,6 +115,10 @@ def extract_socrata(src):
         if len(batch) < page_size:                   # a short page means we've reached the end
             break
         time.sleep(0.5)                              # be polite between pages
+    if len(rows) >= max_rows and src.get("require_complete", False):
+        extra = get_json(src["url"], {**params, "$limit": 1, "$offset": max_rows})
+        if extra:
+            raise ValueError("Source exceeds max_rows; refusing to publish a truncated snapshot")
     df = flatten(rows[:max_rows])
     for col in src.get("columns", []):               # Socrata leaves out fields that are empty
         if col not in df.columns:
@@ -174,15 +182,17 @@ class ValidationError(Exception):
     pass
 
 
-def load(con, df):
+def load(con, df, name="raw"):
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        raise ValueError(f"Invalid source table name: {name}")
     con.register("incoming", df)
-    con.sql("CREATE OR REPLACE TABLE raw AS SELECT * FROM incoming")    # replace, never append
+    con.sql(f"CREATE OR REPLACE TABLE {name} AS SELECT * FROM incoming")    # replace, never append
     con.unregister("incoming")
-    log("load", f"raw: {len(df)} rows, {len(df.columns)} columns")
+    log("load", f"{name}: {len(df)} rows, {len(df.columns)} columns")
 
 
-def validate(con, checks):
-    builtin = [{"name": "raw is not empty", "sql": "SELECT CASE WHEN count(*) > 0 THEN 0 ELSE 1 END FROM raw"}]
+def validate(con, checks, require_raw=True):
+    builtin = [{"name": "raw is not empty", "sql": "SELECT CASE WHEN count(*) > 0 THEN 0 ELSE 1 END FROM raw"}] if require_raw else []
     failures = []
     for check in builtin + checks:
         try:
@@ -266,6 +276,14 @@ def read_settings():
     kind = s.get("source", {}).get("type")
     if kind not in EXTRACTORS:
         sys.exit(f"In {SETTINGS_FILE}, [source] type must be one of {list(EXTRACTORS)}, not {kind!r}.")
+    names = {"raw"}
+    for src in s.get("additional_sources", []):
+        name = src.get("name", "")
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in names:
+            raise ValueError(f"Invalid or duplicate source table: {name}")
+        if src.get("type") not in EXTRACTORS:
+            raise ValueError(f"Unsupported source type: {src.get('type')}")
+        names.add(name)
     return s
 
 
@@ -273,7 +291,7 @@ def preview(settings):
     src = settings["source"]
     log("preview", f"asking {src.get('url', src.get('indicator'))} for a sample")
     if src["type"] == "socrata":
-        df = EXTRACTORS["socrata"]({**src, "max_rows": 5})
+        df = EXTRACTORS["socrata"]({**src, "max_rows": 5, "require_complete": False})
     else:
         df = EXTRACTORS[src["type"]](src).head(5)
     print("\nColumns (use these names in project.toml):")
@@ -297,13 +315,19 @@ def main():
     try:
         df = EXTRACTORS[settings["source"]["type"]](settings["source"])
         load(con, df)
+        for src in settings.get("additional_sources", []):
+            load(con, EXTRACTORS[src["type"]](src), src["name"])
         if os.environ.get("BREAK_IT", "").lower() == "true":
             con.sql("DELETE FROM raw")
             log("load", "BREAK_IT is on: emptied raw on purpose, to test the checks")
         validate(con, settings.get("checks", []))
         transform(con, settings.get("tables", []))
+        validate(con, settings.get("post_checks", []), require_raw=False)
         report(con, settings.get("report", []))
-        publish(con, settings.get("tables", []), project)
+        if "--no-publish" not in sys.argv:
+            publish(con, settings.get("tables", []), project)
+        else:
+            log("publish", "skipped: --no-publish")
     except ValidationError as e:
         log("STOPPED", f"{e}. Nothing was published; yesterday's tables are untouched.")
         sys.exit(1)                       # a non-zero exit turns the GitHub Actions run red

@@ -18,9 +18,24 @@ examples = [
   "How many Manhattan parcels are in the dataset, and which PLUTO version is used?",
   "How many parcels have a positive FAR gap under each use scenario?",
   "Which three parcels rank highest by area proxy within each use scenario?",
-  "How many parcels cannot be compared under each use scenario?"
+  "Which positive-FAR-gap parcels have DOB NOW New Building filings, and what are their filing statuses?"
 ]
 extra_instructions = """
+Use manhattan_parcels_with_dob for one row per screened parcel with DOB flags.
+has_nb_filing means at least one matching New Building filing, not active construction.
+nb_job_count counts distinct job numbers; nb_filing_count counts DISTINCT filing numbers.
+DOB detail tables preserve duplicate source records. COUNT(*) is source rows, not filings.
+Conflicting source statuses are explicitly labeled; do not choose one or infer which is current.
+latest_nb_filing_status belongs to the most recently FILED record, not a consolidated project status.
+Use manhattan_dob_new_buildings for all downloaded New Building filing details.
+Use manhattan_dob_nb_match_audit for matched, excluded_parcel, invalid_bbl, and not_in_current_pluto records.
+A false has_nb_filing means no match in this DOB NOW snapshot, not no development plan.
+Legacy BIS, pre-filing records, permits, plans, and air-rights transactions are not integrated.
+Do not infer permit issuance, construction commencement, or legal development capacity from a filing.
+Avoid joining raw filing rows to FAR results for totals; use the one-row-per-parcel enrichment.
+Use manhattan_parcel_exclusions to explain why a BBL is absent from screening.
+The water filter removes identified water lots, not the water portion of partially submerged lots.
+
 The data covers Manhattan only. The borough value is 'MN'.
 
 Use manhattan_parcels_clean for unique parcel counts.
@@ -31,13 +46,13 @@ Do not add counts across scenarios as if they were unique parcels.
 A positive far_gap is reference_far minus builtfar.
 It is a screening indicator, not verified available or transferable air rights.
 The area proxy is not confirmed buildable floor area.
-Parks and water are included; do not describe rankings as verified opportunities.
+Water lots (BldgClass Z6, PLUTOMapID 4, or address exactly BODY OF WATER) and parking facilities (LandUse 10) are excluded from clean parcels and FAR results. Parks remain included. Do not describe rankings as verified opportunities.
 
 For the top three parcels per scenario, use manhattan_far_ranking,
 filter screening_rank <= 3, and order by use_type, screening_rank.
 
 NULL means unknown or not comparable, not zero.
-ZAP, DOB NOW, ACRIS, ownership, and transaction data are not integrated.
+DOB NOW New Building filings are integrated. ZAP, ACRIS, ownership, and transaction data are not integrated.
 For questions combining a supported FAR-gap estimate with unsupported
 legal availability or market value, provide a clearly labeled partial answer.
 Set answerable to true when a relevant parcel estimate can be queried.

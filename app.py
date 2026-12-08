@@ -178,6 +178,12 @@ def explain(question, sql, df):
 using ONLY the rows below. Include the key numbers. If there are no rows, say no matching data
 was found. Don't mention SQL.
 
+Interpretation rules:
+A matching DOB NOW New Building filing does not prove current construction or permit validity.
+No matching filing does not prove there is no development plan.
+The latest filing status is not a consolidated project status. Conflicting source statuses must be reported as unresolved; do not choose a status.
+FAR gap and area proxy are preliminary screening indicators, not verified air rights or buildable area.
+
 QUESTION: {question}
 ROWS ({len(df)} total, first 50 shown):
 {rows}"""
