@@ -18,6 +18,7 @@ GitHub Actions runs `python pipeline.py` every day (see .github/workflows/pipeli
 """
 
 import os
+import re
 import sys
 import time
 import tomllib
@@ -111,6 +112,10 @@ def extract_socrata(src):
         if len(batch) < page_size:                   # a short page means we've reached the end
             break
         time.sleep(0.5)                              # be polite between pages
+    if len(rows) >= max_rows and src.get("require_complete", False):
+        extra = get_json(src["url"], {**params, "$limit": 1, "$offset": max_rows})
+        if extra:
+            raise ValueError("Source exceeds max_rows; refusing to publish a truncated snapshot")
     df = flatten(rows[:max_rows])
     for col in src.get("columns", []):               # Socrata leaves out fields that are empty
         if col not in df.columns:
@@ -174,15 +179,17 @@ class ValidationError(Exception):
     pass
 
 
-def load(con, df):
+def load(con, df, name="raw"):
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        raise ValueError(f"Invalid source table name: {name}")
     con.register("incoming", df)
-    con.sql("CREATE OR REPLACE TABLE raw AS SELECT * FROM incoming")    # replace, never append
+    con.sql(f"CREATE OR REPLACE TABLE {name} AS SELECT * FROM incoming")    # replace, never append
     con.unregister("incoming")
-    log("load", f"raw: {len(df)} rows, {len(df.columns)} columns")
+    log("load", f"{name}: {len(df)} rows, {len(df.columns)} columns")
 
 
-def validate(con, checks):
-    builtin = [{"name": "raw is not empty", "sql": "SELECT CASE WHEN count(*) > 0 THEN 0 ELSE 1 END FROM raw"}]
+def validate(con, checks, require_raw=True):
+    builtin = [{"name": "raw is not empty", "sql": "SELECT CASE WHEN count(*) > 0 THEN 0 ELSE 1 END FROM raw"}] if require_raw else []
     failures = []
     for check in builtin + checks:
         try:
@@ -266,6 +273,14 @@ def read_settings():
     kind = s.get("source", {}).get("type")
     if kind not in EXTRACTORS:
         sys.exit(f"In {SETTINGS_FILE}, [source] type must be one of {list(EXTRACTORS)}, not {kind!r}.")
+    names = {"raw"}
+    for src in s.get("additional_sources", []):
+        name = src.get("name", "")
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in names:
+            raise ValueError(f"Invalid or duplicate source table: {name}")
+        if src.get("type") not in EXTRACTORS:
+            raise ValueError(f"Unsupported source type: {src.get('type')}")
+        names.add(name)
     return s
 
 
@@ -297,13 +312,19 @@ def main():
     try:
         df = EXTRACTORS[settings["source"]["type"]](settings["source"])
         load(con, df)
+        for src in settings.get("additional_sources", []):
+            load(con, EXTRACTORS[src["type"]](src), src["name"])
         if os.environ.get("BREAK_IT", "").lower() == "true":
             con.sql("DELETE FROM raw")
             log("load", "BREAK_IT is on: emptied raw on purpose, to test the checks")
         validate(con, settings.get("checks", []))
         transform(con, settings.get("tables", []))
+        validate(con, settings.get("post_checks", []), require_raw=False)
         report(con, settings.get("report", []))
-        publish(con, settings.get("tables", []), project)
+        if "--no-publish" not in sys.argv:
+            publish(con, settings.get("tables", []), project)
+        else:
+            log("publish", "skipped: --no-publish")
     except ValidationError as e:
         log("STOPPED", f"{e}. Nothing was published; yesterday's tables are untouched.")
         sys.exit(1)                       # a non-zero exit turns the GitHub Actions run red

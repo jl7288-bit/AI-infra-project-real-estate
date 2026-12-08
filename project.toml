@@ -27,13 +27,14 @@ type = "socrata"                # "socrata" for NYC Open Data and most city port
 url = "https://data.cityofnewyork.us/resource/64uk-42ks.json"
 
 # The columns to keep (use the names that --preview shows you)
-columns = ["bbl", "borough", "address", "landuse", "zonedist1", "lotarea", "bldgarea", "builtfar", "residfar", "commfar", "facilfar", "landmark", "histdist", "version"]
+columns = ["bbl", "borough", "address", "landuse", "bldgclass", "plutomapid", "zonedist1", "lotarea", "bldgarea", "builtfar", "residfar", "commfar", "facilfar", "landmark", "histdist", "version"]
 # Optional: only some rows. Leave as "" to take everything.
 filter = "borough = 'MN'"
 
 # Optional: only recent rows. Remove these two lines to take all dates.
  
 
+require_complete = true
 max_rows = 100000              # a safety limit on how many rows to fetch
 
 
@@ -87,11 +88,99 @@ sql = "SELECT CASE WHEN count(DISTINCT version) = 1 AND count(*) FILTER (WHERE v
 #    Next week's AI app answers questions from these tables.
 # -----------------------------------------------------------------------------
 
+
+[[additional_sources]]
+name = "raw_dob"
+type = "socrata"
+url = "https://data.cityofnewyork.us/resource/w9ak-ipjd.json"
+columns = ["job_filing_number", "filing_status", "house_no", "street_name", "borough", "block", "lot", "bin", "job_type", "filing_date", "job_description"]
+filter = "upper(borough) = 'MANHATTAN' AND job_type = 'New Building'"
+keep_as_text = ["block", "lot", "bin"]
+max_rows = 100000
+require_complete = true
+
+[[checks]]
+name = "DOB New Building snapshot is nonempty"
+sql = "SELECT CASE WHEN count(*) > 0 THEN 0 ELSE 1 END FROM raw_dob"
+
+[[checks]]
+name = "DOB scope and filing identifiers are valid"
+sql = """SELECT count(*) FROM raw_dob WHERE
+    upper(trim(borough)) IS DISTINCT FROM 'MANHATTAN'
+    OR job_type IS DISTINCT FROM 'New Building'
+    OR NULLIF(trim(job_filing_number), '') IS NULL"""
+
+[[checks]]
+name = "DOB filing identifiers are unique"
+sql = "SELECT count(*) - count(DISTINCT trim(job_filing_number)) FROM raw_dob"
+
+[[tables]]
+name = "manhattan_dob_new_buildings"
+sql = """
+WITH normalized AS (
+ SELECT trim(job_filing_number) AS job_filing_number,
+   split_part(trim(job_filing_number), '-', 1) AS job_number,
+   NULLIF(trim(filing_status), '') AS filing_status,
+   NULLIF(trim(concat_ws(' ', house_no, street_name)), '') AS dob_address,
+   borough, block, lot, bin, job_type,
+   TRY_CAST(filing_date AS TIMESTAMP) AS filing_date,
+   NULLIF(trim(job_description), '') AS job_description,
+   TRY_CAST(block AS DECIMAL(20,8)) AS block_num,
+   TRY_CAST(lot AS DECIMAL(20,8)) AS lot_num
+ FROM raw_dob
+)
+SELECT * EXCLUDE(block_num, lot_num),
+ CASE WHEN block_num BETWEEN 1 AND 99999 AND block_num = floor(block_num)
+        AND lot_num BETWEEN 1 AND 9999 AND lot_num = floor(lot_num)
+ THEN '1' || lpad(CAST(CAST(block_num AS INTEGER) AS VARCHAR), 5, '0')
+          || lpad(CAST(CAST(lot_num AS INTEGER) AS VARCHAR), 4, '0')
+ END AS bbl,
+ current_timestamp AS retrieved_at
+FROM normalized
+"""
+
+[[tables]]
+name = "manhattan_dob_nb_by_parcel"
+sql = """
+WITH counts AS (
+ SELECT bbl, count(*) AS nb_filing_count,
+ count(DISTINCT job_number) AS nb_job_count,
+ max(filing_date) AS latest_nb_filing_date
+ FROM manhattan_dob_new_buildings WHERE bbl IS NOT NULL GROUP BY bbl
+), latest AS (
+ SELECT bbl, job_filing_number AS latest_nb_filing_number,
+ filing_status AS latest_nb_filing_status
+ FROM manhattan_dob_new_buildings WHERE bbl IS NOT NULL
+ QUALIFY row_number() OVER (PARTITION BY bbl
+ ORDER BY filing_date DESC NULLS LAST, job_filing_number DESC) = 1
+)
+SELECT c.*, l.latest_nb_filing_number, l.latest_nb_filing_status
+FROM counts c JOIN latest l USING(bbl)
+"""
+
+[[tables]]
+name = "manhattan_parcel_exclusions"
+sql = """
+SELECT CAST(CAST(bbl AS BIGINT) AS VARCHAR) AS bbl, address,
+ TRY_CAST(landuse AS INTEGER) AS landuse,
+ upper(trim(bldgclass)) AS bldgclass, TRY_CAST(plutomapid AS INTEGER) AS plutomapid,
+ concat_ws('; ',
+ CASE WHEN TRY_CAST(landuse AS INTEGER) = 10 THEN 'parking_facility' END,
+ CASE WHEN upper(trim(bldgclass)) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4
+      THEN 'water' END) AS exclusion_reason,
+ version
+FROM raw
+WHERE TRY_CAST(landuse AS INTEGER) = 10
+ OR upper(trim(bldgclass)) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4
+"""
+
 [[tables]]
 name = "manhattan_parcels_clean"
 sql = """
 SELECT CAST(CAST(bbl AS BIGINT) AS VARCHAR) AS bbl, borough,
     NULLIF(trim(address), '') AS address, TRY_CAST(landuse AS INTEGER) AS landuse,
+    NULLIF(upper(trim(bldgclass)), '') AS bldgclass,
+    TRY_CAST(plutomapid AS INTEGER) AS plutomapid,
     NULLIF(upper(trim(zonedist1)), '') AS zonedist1,
     TRY_CAST(lotarea AS DOUBLE) AS lotarea, TRY_CAST(bldgarea AS DOUBLE) AS bldgarea,
     TRY_CAST(builtfar AS DOUBLE) AS builtfar, TRY_CAST(residfar AS DOUBLE) AS residfar,
@@ -99,12 +188,36 @@ SELECT CAST(CAST(bbl AS BIGINT) AS VARCHAR) AS bbl, borough,
     NULLIF(trim(landmark), '') AS landmark, NULLIF(trim(histdist), '') AS histdist,
     version, current_timestamp AS retrieved_at
 FROM raw
+WHERE CAST(CAST(bbl AS BIGINT) AS VARCHAR) NOT IN (SELECT bbl FROM manhattan_parcel_exclusions)
 """
+[[tables]]
+name = "manhattan_parcels_with_dob"
+sql = """
+SELECT p.*, coalesce(d.nb_filing_count, 0) AS nb_filing_count,
+ coalesce(d.nb_job_count, 0) AS nb_job_count,
+ d.bbl IS NOT NULL AS has_nb_filing,
+ d.latest_nb_filing_date, d.latest_nb_filing_number, d.latest_nb_filing_status
+FROM manhattan_parcels_clean p LEFT JOIN manhattan_dob_nb_by_parcel d USING(bbl)
+"""
+
+[[tables]]
+name = "manhattan_dob_nb_match_audit"
+sql = """
+SELECT d.*,
+ CASE WHEN d.bbl IS NULL THEN 'invalid_bbl'
+      WHEN e.bbl IS NOT NULL THEN 'excluded_parcel'
+      WHEN p.bbl IS NOT NULL THEN 'matched'
+      ELSE 'not_in_current_pluto' END AS match_status
+FROM manhattan_dob_new_buildings d
+LEFT JOIN manhattan_parcels_clean p USING(bbl)
+LEFT JOIN manhattan_parcel_exclusions e USING(bbl)
+"""
+
 [[tables]]
 name = "manhattan_far_comparison"
 sql = """
 WITH scenarios AS (
-    SELECT p.*, s.use_type, s.reference_far FROM manhattan_parcels_clean p
+    SELECT p.*, s.use_type, s.reference_far FROM manhattan_parcels_with_dob p
     CROSS JOIN LATERAL (VALUES ('residential', p.residfar),
         ('commercial', p.commfar), ('community_facility', p.facilfar)) s(use_type, reference_far)
 ), gaps AS (
@@ -133,7 +246,9 @@ sql = """
 SELECT row_number() OVER (PARTITION BY use_type, version
     ORDER BY positive_gap_area_proxy_sqft DESC NULLS LAST, far_gap DESC, bbl) AS screening_rank,
     bbl, address, landuse, zonedist1, use_type, lotarea, builtfar, reference_far,
-    far_gap, positive_gap_area_proxy_sqft, landmark, histdist, version, retrieved_at
+    far_gap, positive_gap_area_proxy_sqft, landmark, histdist, version, retrieved_at,
+    has_nb_filing, nb_job_count, nb_filing_count, latest_nb_filing_date,
+    latest_nb_filing_number, latest_nb_filing_status
 FROM manhattan_far_comparison WHERE far_gap > 0
 """
 [[report]]
@@ -194,3 +309,42 @@ ORDER BY use_type, screening_rank
 """
  
 
+
+[[post_checks]]
+name = "parcel enrichment preserves one row per retained BBL"
+sql = """SELECT abs((SELECT count(*) FROM manhattan_parcels_clean) -
+ (SELECT count(*) FROM manhattan_parcels_with_dob)) +
+ (SELECT count(*) - count(DISTINCT bbl) FROM manhattan_parcels_with_dob)"""
+
+[[post_checks]]
+name = "retained and excluded parcels reconcile to PLUTO"
+sql = """SELECT abs((SELECT count(*) FROM raw) -
+ (SELECT count(*) FROM manhattan_parcels_clean) -
+ (SELECT count(*) FROM manhattan_parcel_exclusions))"""
+
+[[post_checks]]
+name = "water and parking absent from screened parcels"
+sql = """SELECT count(*) FROM manhattan_parcels_clean
+ WHERE landuse = 10 OR bldgclass = 'Z6' OR plutomapid = 4"""
+
+[[post_checks]]
+name = "three scenarios per retained parcel"
+sql = """SELECT abs((SELECT count(*) FROM manhattan_far_comparison) -
+ 3 * (SELECT count(*) FROM manhattan_parcels_clean))"""
+
+[[post_checks]]
+name = "every DOB filing has one match audit row"
+sql = """SELECT abs((SELECT count(*) FROM raw_dob) -
+ (SELECT count(*) FROM manhattan_dob_nb_match_audit))"""
+
+[[report]]
+question = "Which parcels were excluded?"
+sql = "SELECT exclusion_reason, count(*) AS parcels FROM manhattan_parcel_exclusions GROUP BY exclusion_reason"
+
+[[report]]
+question = "How well do DOB NOW New Building filings match PLUTO?"
+sql = "SELECT match_status, count(*) AS filings FROM manhattan_dob_nb_match_audit GROUP BY match_status"
+
+[[report]]
+question = "How many screened parcels have New Building filings?"
+sql = "SELECT has_nb_filing, count(*) AS parcels FROM manhattan_parcels_with_dob GROUP BY has_nb_filing"

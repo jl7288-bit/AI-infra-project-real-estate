@@ -1,13 +1,12 @@
 
 
-```markdown
 # Data dictionary
 
 ## Source and refresh
 
-All four tables use NYC PLUTO data from the Socrata API, filtered to `borough = 'MN'`.
+The parcel and FAR tables use NYC PLUTO data from the Socrata API, filtered to `borough = 'MN'`.
 API documentation: https://dev.socrata.com/foundry/data.cityofnewyork.us/64uk-42ks
-The successful snapshot uses version `26v2`. GitHub Actions is configured to run daily at 11:17 UTC and supports manual runs.
+The `version` column records the PLUTO release returned by each run. GitHub Actions is configured to run daily at 11:17 UTC and supports manual runs.
 Each successful run downloads a full Manhattan snapshot and replaces the published tables. Failed validation stops publication. Historical snapshots are not retained.
 Column types below describe the transformation SQL. Examples illustrate individual values, not one complete parcel record.
 
@@ -16,7 +15,7 @@ Column types below describe the transformation SQL. Examples illustrate individu
 **Table name on MotherDuck:** `course.main.manhattan_parcels_clean`
 **One row is:** One Manhattan tax lot identified by its normalized BBL.
 **Source:** The filtered PLUTO API snapshot described above.
-**Removed on purpose:** Other boroughs are excluded. No downloaded parcels are removed after validation; parks, water, small lots, and high-built-FAR parcels remain. Blank text and unsuccessful numeric conversions become NULL.
+**Removed on purpose:** Other boroughs are excluded. Water lots (`BldgClass = Z6` or `PLUTOMapID = 4`) and parking facilities (`LandUse = 10`) are removed. Parks, small lots, and high-built-FAR parcels remain. Missing classification alone does not exclude a parcel. This does not clip water portions from partially submerged lots. Blank text and unsuccessful numeric conversions become NULL.
 
 | Column | Type | What it means | Units or allowed values | Example |
 |---|---|---|---|---|
@@ -43,7 +42,7 @@ Column types below describe the transformation SQL. Examples illustrate individu
 
 **Table name on MotherDuck:** `course.main.manhattan_far_comparison`
 **One row is:** One parcel under one of three use scenarios.
-**Source:** `manhattan_parcels_clean`. All 15 clean-table columns above are retained unchanged, with four additional columns below.
+**Source:** `manhattan_parcels_clean`. All clean parcel columns and the DOB enrichment columns from `manhattan_parcels_with_dob` are retained, with four additional columns below. Source is the one-row-per-parcel enrichment.
 **Removed on purpose:** No parcel-scenario rows are removed. Invalid comparisons receive NULL calculated values.
 
 | Column | Type | What it means | Units or allowed values | Example |
@@ -86,6 +85,57 @@ Column types below describe the transformation SQL. Examples illustrate individu
 **Source:** `manhattan_far_comparison`. Zero, negative, and NULL gaps are excluded. Positive-gap rows with NULL area proxies remain.
 **Columns:** bbl, address, landuse, zonedist1, use_type, lotarea, builtfar, reference_far, far_gap, positive_gap_area_proxy_sqft, landmark, histdist, version, and retrieved_at retain the types, meanings, and units defined above.
 **Additional column:** screening_rank (BIGINT): row number starting at 1 within each use_type and version. Sort order is area proxy descending with NULL last, then far_gap descending, then bbl ascending.
-**Limits:** All qualifying rows are retained, not just the top three. Parks and water are not excluded. Rankings do not establish ownership, availability, legal buildability, or financial feasibility. ZAP is not integrated.
+**Limits:** All qualifying rows are retained, not just the top three. Parks remain; identified water lots and parking facilities are excluded. Rankings do not establish ownership, availability, legal buildability, or financial feasibility. ZAP is not integrated.
 **Example questions:** Which three parcels rank highest in each scenario? Which leading records need further investigation because of their land use or address label?
-```
+
+## Additional sources, exclusions and DOB NOW
+
+DOB NOW source: https://data.cityofnewyork.us/Housing-Development/DOB-NOW-Build-Job-Application-Filings/w9ak-ipjd
+API: https://data.cityofnewyork.us/resource/w9ak-ipjd.json
+Scope: Manhattan, job_type = 'New Building', all available filing dates and statuses.
+PLUTO classification reference: https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/bytes/pluto_datadictionary.pdf
+Building class Z6 means land under water; PLUTOMapID 4 identifies wholly underwater lots absent from the shoreline-clipped MapPLUTO. LandUse 10 means parking facilities (including garages). This is a lot-classification filter, not a geometric shoreline clip. Parks are not excluded.
+
+The pipeline fetches both complete snapshots before validation. A download exceeding its cap or an empty DOB snapshot fails rather than claiming there are no applications. Dates and identifiers that cannot be normalized are retained for audit. No historical snapshots are retained.
+
+### Added PLUTO columns
+- bldgclass (VARCHAR): normalized source building class.
+- plutomapid (INTEGER): source PLUTO/MapPLUTO coverage indicator.
+
+### manhattan_parcel_exclusions
+One row per excluded PLUTO BBL. Columns: bbl, address, landuse, bldgclass, plutomapid, exclusion_reason, version.
+exclusion_reason is parking_facility, water, or both separated by '; '. These rows do not enter clean parcels, comparison, summary, or ranking.
+
+### manhattan_dob_new_buildings
+One row per unique job_filing_number in the downloaded NB snapshot; duplicate identifiers stop the pipeline.
+- job_filing_number (VARCHAR): full filing ID including suffix.
+- job_number (VARCHAR): filing ID before the first hyphen; used to count distinct jobs without counting each amendment as a separate job.
+- filing_status (VARCHAR): source status, not recoded as active/inactive.
+- dob_address (VARCHAR): source house number and street.
+- borough, block, lot, bin, job_type (VARCHAR): source identifying fields.
+- filing_date (TIMESTAMP): source filing date, not a status-update date.
+- job_description (VARCHAR): reported work description.
+- bbl (VARCHAR): '1' + five-digit block + four-digit lot. Invalid or missing components become NULL, never rounded or truncated.
+- retrieved_at (TIMESTAMP WITH TIME ZONE): pipeline transformation time.
+
+### manhattan_dob_nb_by_parcel
+One row per non-NULL DOB BBL.
+- nb_filing_count (BIGINT): number of filing records.
+- nb_job_count (BIGINT): distinct job_number count.
+- latest_nb_filing_date (TIMESTAMP): maximum filing date.
+- latest_nb_filing_number, latest_nb_filing_status (VARCHAR): record with latest filing date, ties broken by filing ID descending; NULL dates last. This is NOT a consolidated current project status.
+
+### manhattan_parcels_with_dob
+LEFT JOIN of clean parcels to manhattan_dob_nb_by_parcel. Exactly one row per retained BBL.
+All clean columns plus nb_filing_count, nb_job_count (zero when unmatched), has_nb_filing (BOOLEAN), latest_nb_filing_date, latest_nb_filing_number, latest_nb_filing_status (NULL when unmatched).
+These DOB columns also appear in manhattan_far_comparison and manhattan_far_ranking.
+
+### manhattan_dob_nb_match_audit
+One row per downloaded filing, all DOB detail columns plus match_status:
+matched = matches retained PLUTO; excluded_parcel = matches excluded water/parking lot; invalid_bbl = invalid components; not_in_current_pluto = no current PLUTO match.
+Use this table to assess match coverage. Do not drop or silently reassign unmatched filings. Tax lot changes and condominium billing lots can prevent a match. No address fuzzy matching or historical BBL crosswalk is applied.
+
+### Interpretation and example questions
+No match means no matching record in this DOB NOW snapshot, NOT no planned development.
+Legacy BIS, pre-filing drafts, permit records, zoning diagrams, and air-rights agreements are not included. A New Building filing does not establish construction commencement, current permit validity, ownership, buildability, or transferable air rights. Proposed floors or areas are not subtracted from the PLUTO FAR proxy.
+Examples: Which screened parcels have NB filings? What statuses are reported for a given BBL? How many distinct NB jobs match retained parcels? Why was a parcel excluded?
