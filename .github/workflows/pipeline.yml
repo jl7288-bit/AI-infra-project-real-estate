@@ -33,6 +33,7 @@ jobs:
       - name: Test transforms and failure handling
         run: |
           python -m py_compile app.py app_visuals.py pipeline.py
+          python -c 'import tomllib; tomllib.load(open("app.toml", "rb"))'
           python -m unittest discover -s tests -v
 
       - name: Run the pipeline
