@@ -22,6 +22,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from app_visuals import map_points
+from demo_queries import fixed_query, fixed_summary
 from site_screen_ui import render_site_screen
 
 DATABASE = "course"   # where pipeline.py publishes: course.main.<table>
@@ -134,6 +135,8 @@ def ask_gemini(prompt, want_json=False):
         last = f"{model}: HTTP {r.status_code}"
         if r.status_code not in (404, 400, 503):   # 404 = that model isn't available: try the next
             break
+    if last and last.endswith("HTTP 503"):
+        raise AIError("Gemini is temporarily unavailable. Try again shortly, or use the built-in Top 5, recent filings, or Site screening.")
     raise AIError(f"No AI model answered ({last}). Check the models list in app.toml.")
 
 
@@ -227,6 +230,18 @@ def run(sql):
 
 
 def answer(question):
+    preset = fixed_query(question)
+    if preset is not None:
+        sql, kind = preset
+        try:
+            df = run(sql)
+        except duckdb.Error:
+            return {"question": question, "status": "error",
+                    "text": "The published data could not be queried. Try again shortly."}
+        return {"question": question, "status": "ok", "sql": sql, "rows": df,
+                "text": fixed_summary(kind, len(df)), "fixed_query": True}
+    if not secret("GEMINI_API_KEY"):
+        raise AIError("Custom questions need a Gemini key. The built-in Top 5 and recent filings work without it.")
     plan = write_sql(question)
     if not plan.get("answerable", True) or not plan.get("sql"):
         return {"question": question, "status": "cannot",
@@ -243,8 +258,12 @@ def answer(question):
                 return {"question": question, "status": "error", "sql": plan.get("sql"),
                         "text": f"The SQL didn't run: {str(e).splitlines()[0]}"}
             plan = write_sql(question, error=f"{plan.get('sql')}\n{e}")
+    try:
+        summary = explain(question, plan["sql"], df)
+    except (AIError, requests.RequestException):
+        summary = f"The query returned {len(df)} rows. The AI summary is unavailable; see the results below."
     return {"question": question, "status": "ok", "sql": plan["sql"], "rows": df,
-            "text": explain(question, plan["sql"], df), "fixed": attempt == 2}
+            "text": summary, "fixed": attempt == 2}
 
 
 
@@ -337,10 +356,6 @@ if view == "Site screening":
         con.close()
     st.stop()
 
-if not secret("GEMINI_API_KEY"):
-    st.error("Add GEMINI_API_KEY to the app's secrets to use Ask the data.")
-    st.stop()
-
 if "history" not in st.session_state:
     st.session_state.history = []
 
@@ -353,11 +368,13 @@ for i, q in enumerate(settings.get("examples", [])[:6]):
 
 question = st.chat_input("Ask a question about this data") or clicked
 if question:
-    with st.spinner("Writing SQL, running it, reading the rows…"):
+    spinner = "Reading published data…" if fixed_query(question) else "Writing SQL, running it, reading the rows…"
+    with st.spinner(spinner):
         try:
             st.session_state.history.insert(0, answer(question))
-        except AIError as e:
-            st.session_state.history.insert(0, {"question": question, "status": "ai", "text": str(e)})
+        except (AIError, requests.RequestException) as e:
+            message = str(e) if isinstance(e, AIError) else "The AI connection is temporarily unavailable."
+            st.session_state.history.insert(0, {"question": question, "status": "ai", "text": message})
 
 for item in st.session_state.history:
     st.divider()
@@ -374,7 +391,7 @@ for item in st.session_state.history:
                            f"Results are limited to {MAX_ROWS} rows; this is not a complete inventory. "
                            "Points are approximate tax-lot locations, not boundaries. "
                            "Missing or invalid coordinates are omitted from the map.")
-        else:
+        elif not item.get("fixed_query"):
             pic = chart_for(item.get("rows"))
             if pic is not None:
                 st.altair_chart(pic)
@@ -385,7 +402,10 @@ for item in st.session_state.history:
         st.error(item["text"])
     if item.get("sql"):
         with st.expander("How this answer was made", expanded=item is st.session_state.history[0]):
-            st.write("**1. The SQL the AI wrote**" + (" (it fixed its first try)" if item.get("fixed") else ""))
+            if item.get("fixed_query"):
+                st.write("**1. Built-in SQL query**")
+            else:
+                st.write("**1. The SQL the AI wrote**" + (" (it fixed its first try)" if item.get("fixed") else ""))
             st.code(item["sql"], language="sql")
             if "rows" in item:
                 st.write(f"**2. The rows it returned** ({len(item['rows'])})")

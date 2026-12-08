@@ -1,8 +1,8 @@
 name: Site screening checks
 on:
   push:
-    branches: [main, codex/parcel-due-diligence]
-    paths: ["app.py", "app.toml", "site_screen*.py", "tests/test_site_screen.py", ".github/workflows/site-screening.yml"]
+    branches: [main, codex/parcel-due-diligence, codex/reliable-demo-answers]
+    paths: ["app.py", "app.toml", "site_screen*.py", "tests/test_site_screen.py", "demo_queries.py", "tests/test_demo_queries.py", ".github/workflows/site-screening.yml"]
 
 jobs:
   site-screening:
@@ -16,11 +16,12 @@ jobs:
       - run: pip install "duckdb>=1.5,<2" "pandas>=2.2,<4" "streamlit>=1.40,<2"
       - name: Validate app and test screening queries
         run: |
-          python -m py_compile app.py site_screen.py site_screen_ui.py
+          python -m py_compile app.py demo_queries.py site_screen.py site_screen_ui.py
           python -c 'import tomllib; tomllib.load(open("app.toml", "rb"))'
+          python -m unittest discover -s tests -p 'test_demo_queries.py' -v
           python -m unittest discover -s tests -p test_site_screen.py -v
       - name: Check against published data and render the screening view
-        if: github.ref == 'refs/heads/codex/parcel-due-diligence'
+        if: github.ref != 'refs/heads/main'
         env:
           motherduck_token: ${{ secrets.MOTHERDUCK_TOKEN }}
         run: |
@@ -28,7 +29,14 @@ jobs:
           import duckdb
           from streamlit.testing.v1 import AppTest
           from site_screen import USE_SCENARIOS, candidate_rows, nearby_rows
+          from demo_queries import RECENT_SQL, TOP_SQL
           with duckdb.connect("md:course") as con:
+              recent = con.sql(RECENT_SQL).df()
+              top = con.sql(TOP_SQL).df()
+              assert len(recent) == 5 and recent.job_filing_number.nunique() == 5
+              assert recent.first_filing_date.is_monotonic_decreasing
+              assert len(top) == 15 and top.groupby("use_type").size().eq(5).all()
+              print("Fixed examples: 5 distinct recent filings and 15 ranked parcels")
               for scenario in USE_SCENARIOS:
                   rows = candidate_rows(con, scenario, True)
                   assert not rows.empty and not rows.has_nb_filing.any(), scenario
