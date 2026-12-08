@@ -61,11 +61,16 @@ class IntegrationTests(unittest.TestCase):
         with self.assertRaises(pipeline.ValidationError):
             pipeline.validate(self.con, checks)
 
-    def test_duplicate_filing_fails(self):
-        self.con.sql("INSERT INTO raw_dob SELECT * FROM raw_dob LIMIT 1")
+    def test_duplicate_records_and_conflicting_statuses(self):
+        self.con.sql("INSERT INTO raw_dob SELECT * FROM raw_dob WHERE job_filing_number='M2-I1'")
+        self.con.sql("INSERT INTO raw_dob SELECT * REPLACE ('Filing Withdrawn' AS filing_status) FROM raw_dob WHERE job_filing_number='M2-I1' LIMIT 1")
         checks = [c for c in self.cfg["checks"] if c["name"].startswith("DOB")]
-        with self.assertRaises(pipeline.ValidationError):
-            pipeline.validate(self.con, checks)
+        pipeline.validate(self.con, checks)
+        pipeline.transform(self.con, self.cfg["tables"])
+        pipeline.validate(self.con, self.cfg["post_checks"], require_raw=False)
+        self.assertEqual(self.con.sql("SELECT nb_filing_count,nb_job_count,latest_nb_filing_status FROM manhattan_parcels_with_dob WHERE bbl='1000010001'").fetchone(),
+                         (3, 2, "Conflicting source statuses: Filing Withdrawn; Submitted"))
+        self.assertEqual(self.con.sql("SELECT count(*) FROM manhattan_dob_nb_match_audit").fetchone()[0], 8)
 
     def test_truncation_is_rejected(self):
         with patch("pipeline.get_json", side_effect=[[{"x":"1"},{"x":"2"}],[{"x":"3"}]]), patch("pipeline.time.sleep"):

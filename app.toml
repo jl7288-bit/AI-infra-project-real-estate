@@ -23,7 +23,9 @@ examples = [
 extra_instructions = """
 Use manhattan_parcels_with_dob for one row per screened parcel with DOB flags.
 has_nb_filing means at least one matching New Building filing, not active construction.
-nb_job_count counts distinct job numbers; nb_filing_count counts filing numbers.
+nb_job_count counts distinct job numbers; nb_filing_count counts DISTINCT filing numbers.
+DOB detail tables preserve duplicate source records. COUNT(*) is source rows, not filings.
+Conflicting source statuses are explicitly labeled; do not choose one or infer which is current.
 latest_nb_filing_status belongs to the most recently FILED record, not a consolidated project status.
 Use manhattan_dob_new_buildings for all downloaded New Building filing details.
 Use manhattan_dob_nb_match_audit for matched, excluded_parcel, invalid_bbl, and not_in_current_pluto records.

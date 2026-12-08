@@ -42,7 +42,7 @@ Column types below describe the transformation SQL. Examples illustrate individu
 
 **Table name on MotherDuck:** `course.main.manhattan_far_comparison`
 **One row is:** One parcel under one of three use scenarios.
-**Source:** `manhattan_parcels_clean`. All clean parcel columns and the DOB enrichment columns from `manhattan_parcels_with_dob` are retained, with four additional columns below. Source is the one-row-per-parcel enrichment.
+**Source:** `manhattan_parcels_with_dob`. All clean parcel columns and the DOB enrichment columns from `manhattan_parcels_with_dob` are retained, with four additional columns below. Source is the one-row-per-parcel enrichment.
 **Removed on purpose:** No parcel-scenario rows are removed. Invalid comparisons receive NULL calculated values.
 
 | Column | Type | What it means | Units or allowed values | Example |
@@ -107,7 +107,7 @@ One row per excluded PLUTO BBL. Columns: bbl, address, landuse, bldgclass, pluto
 exclusion_reason is parking_facility, water, or both separated by '; '. These rows do not enter clean parcels, comparison, summary, or ranking.
 
 ### manhattan_dob_new_buildings
-One row per unique job_filing_number in the downloaded NB snapshot; duplicate identifiers stop the pipeline.
+One row per downloaded source record. Filing identifiers are not unique in the source: all records, including exact duplicates and conflicting statuses, are retained for audit. Count DISTINCT job_filing_number for filings; do not count raw rows as applications.
 - job_filing_number (VARCHAR): full filing ID including suffix.
 - job_number (VARCHAR): filing ID before the first hyphen; used to count distinct jobs without counting each amendment as a separate job.
 - filing_status (VARCHAR): source status, not recoded as active/inactive.
@@ -120,10 +120,10 @@ One row per unique job_filing_number in the downloaded NB snapshot; duplicate id
 
 ### manhattan_dob_nb_by_parcel
 One row per non-NULL DOB BBL.
-- nb_filing_count (BIGINT): number of filing records.
+- nb_filing_count (BIGINT): distinct job_filing_number count for this BBL.
 - nb_job_count (BIGINT): distinct job_number count.
 - latest_nb_filing_date (TIMESTAMP): maximum filing date.
-- latest_nb_filing_number, latest_nb_filing_status (VARCHAR): record with latest filing date, ties broken by filing ID descending; NULL dates last. This is NOT a consolidated current project status.
+- latest_nb_filing_number, latest_nb_filing_status (VARCHAR): record with latest filing date, ties broken by filing ID descending; NULL dates last. All source statuses for the selected filing ID and BBL are compared. Multiple statuses are listed with the prefix 'Conflicting source statuses:' rather than choosing one arbitrarily. This is NOT a consolidated current project status.
 
 ### manhattan_parcels_with_dob
 LEFT JOIN of clean parcels to manhattan_dob_nb_by_parcel. Exactly one row per retained BBL.
@@ -131,7 +131,7 @@ All clean columns plus nb_filing_count, nb_job_count (zero when unmatched), has_
 These DOB columns also appear in manhattan_far_comparison and manhattan_far_ranking.
 
 ### manhattan_dob_nb_match_audit
-One row per downloaded filing, all DOB detail columns plus match_status:
+One row per downloaded source record, all DOB detail columns plus match_status:
 matched = matches retained PLUTO; excluded_parcel = matches excluded water/parking lot; invalid_bbl = invalid components; not_in_current_pluto = no current PLUTO match.
 Use this table to assess match coverage. Do not drop or silently reassign unmatched filings. Tax lot changes and condominium billing lots can prevent a match. No address fuzzy matching or historical BBL crosswalk is applied.
 

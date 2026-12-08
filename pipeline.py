@@ -91,7 +91,7 @@ def flatten(rows):
 # Step 1: EXTRACT, one function per kind of API
 # ----------------------------------------------------------------------------
 def extract_socrata(src):
-    """NYC Open Data and most city portals: pages of up to 1,000 rows, using $limit and $offset."""
+    """NYC Open Data: configurable pages using $limit and $offset."""
     params = {"$order": ":id"}                       # a stable order, so pages don't overlap
     if src.get("columns"):
         params["$select"] = ", ".join(src["columns"])
@@ -103,7 +103,10 @@ def extract_socrata(src):
         params["$where"] = " AND ".join(f"({w})" for w in where)
 
     max_rows = int(src.get("max_rows", 20000))
-    page_size, rows, page = min(1000, max_rows), [], 0
+    page_size = min(int(src.get("page_size", 1000)), max_rows)
+    if not 1 <= page_size <= 50000:
+        raise ValueError("page_size must be between 1 and 50000")
+    rows, page = [], 0
     while len(rows) < max_rows:
         batch = get_json(src["url"], {**params, "$limit": page_size, "$offset": page * page_size})
         rows.extend(batch)

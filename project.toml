@@ -35,6 +35,7 @@ filter = "borough = 'MN'"
  
 
 require_complete = true
+page_size = 10000
 max_rows = 100000              # a safety limit on how many rows to fetch
 
 
@@ -97,6 +98,7 @@ columns = ["job_filing_number", "filing_status", "house_no", "street_name", "bor
 filter = "upper(borough) = 'MANHATTAN' AND job_type = 'New Building'"
 keep_as_text = ["block", "lot", "bin", "house_no", "job_filing_number", "filing_status", "street_name", "borough", "job_type", "job_description"]
 max_rows = 100000
+page_size = 10000
 require_complete = true
 
 [[checks]]
@@ -109,10 +111,6 @@ sql = """SELECT count(*) FROM raw_dob WHERE
     upper(trim(CAST(borough AS VARCHAR))) IS DISTINCT FROM 'MANHATTAN'
     OR job_type IS DISTINCT FROM 'New Building'
     OR NULLIF(trim(CAST(job_filing_number AS VARCHAR)), '') IS NULL"""
-
-[[checks]]
-name = "DOB filing identifiers are unique"
-sql = "SELECT count(*) - count(DISTINCT trim(CAST(job_filing_number AS VARCHAR))) FROM raw_dob"
 
 [[tables]]
 name = "manhattan_dob_new_buildings"
@@ -143,7 +141,7 @@ FROM normalized
 name = "manhattan_dob_nb_by_parcel"
 sql = """
 WITH counts AS (
- SELECT bbl, count(*) AS nb_filing_count,
+ SELECT bbl, count(DISTINCT job_filing_number) AS nb_filing_count,
  count(DISTINCT job_number) AS nb_job_count,
  max(filing_date) AS latest_nb_filing_date
  FROM manhattan_dob_new_buildings WHERE bbl IS NOT NULL GROUP BY bbl
@@ -154,8 +152,14 @@ WITH counts AS (
  QUALIFY row_number() OVER (PARTITION BY bbl
  ORDER BY filing_date DESC NULLS LAST, job_filing_number DESC) = 1
 )
-SELECT c.*, l.latest_nb_filing_number, l.latest_nb_filing_status
+SELECT c.*, l.latest_nb_filing_number,
+ CASE WHEN count(DISTINCT d.filing_status) > 1
+ THEN 'Conflicting source statuses: ' || string_agg(DISTINCT d.filing_status, '; ' ORDER BY d.filing_status)
+ ELSE max(d.filing_status) END AS latest_nb_filing_status
 FROM counts c JOIN latest l USING(bbl)
+JOIN manhattan_dob_new_buildings d
+ ON d.bbl = c.bbl AND d.job_filing_number = l.latest_nb_filing_number
+GROUP BY ALL
 """
 
 [[tables]]
@@ -333,7 +337,7 @@ sql = """SELECT abs((SELECT count(*) FROM manhattan_far_comparison) -
  3 * (SELECT count(*) FROM manhattan_parcels_clean))"""
 
 [[post_checks]]
-name = "every DOB filing has one match audit row"
+name = "every DOB source record has one match audit row"
 sql = """SELECT abs((SELECT count(*) FROM raw_dob) -
  (SELECT count(*) FROM manhattan_dob_nb_match_audit))"""
 
@@ -343,8 +347,12 @@ sql = "SELECT exclusion_reason, count(*) AS parcels FROM manhattan_parcel_exclus
 
 [[report]]
 question = "How well do DOB NOW New Building filings match PLUTO?"
-sql = "SELECT match_status, count(*) AS filings FROM manhattan_dob_nb_match_audit GROUP BY match_status"
+sql = "SELECT match_status, count(*) AS source_records, count(DISTINCT job_filing_number) AS distinct_filings FROM manhattan_dob_nb_match_audit GROUP BY match_status"
 
 [[report]]
 question = "How many screened parcels have New Building filings?"
 sql = "SELECT has_nb_filing, count(*) AS parcels FROM manhattan_parcels_with_dob GROUP BY has_nb_filing"
+
+[[report]]
+question = "How many DOB source records and distinct filing identifiers were downloaded?"
+sql = "SELECT count(*) AS source_records, count(DISTINCT job_filing_number) AS distinct_filings FROM manhattan_dob_new_buildings"
