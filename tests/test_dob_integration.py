@@ -13,7 +13,7 @@ class IntegrationTests(unittest.TestCase):
             self.cfg = tomllib.load(f)
         self.con = duckdb.connect()
         base = dict(borough="MN", address="TEST", landuse="01", bldgclass="A1",
-                    plutomapid="1", zonedist1="R8", lotarea="1000", bldgarea="1000",
+                    plutomapid="1", latitude="40.75", longitude="-73.98", zonedist1="R8", lotarea="1000", bldgarea="1000",
                     builtfar="1", residfar="6", commfar="2", facilfar="6",
                     landmark=None, histdist=None, version="test")
         lots = []
@@ -22,7 +22,7 @@ class IntegrationTests(unittest.TestCase):
         lots[1]["landuse"] = "10"
         lots[2]["bldgclass"] = "Z6"
         lots[3]["plutomapid"] = "4"
-        lots[4].update(landuse=None, bldgclass=None, plutomapid=None)
+        lots[4].update(landuse=None, bldgclass=None, plutomapid=None, latitude="0", longitude="0")
         lots[5].update(landuse="09", bldgclass="Q1")
         lots[6]["address"] = "BODY OF WATER"
         pipeline.load(self.con, pd.DataFrame(lots))
@@ -52,6 +52,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.con.sql("SELECT sum(positive_gap_area_proxy_sqft) FROM manhattan_far_comparison WHERE use_type='residential'").fetchone()[0], 15000)
         self.assertEqual(dict(self.con.sql("SELECT match_status,count(*) FROM manhattan_dob_nb_match_audit GROUP BY 1").fetchall()), {"matched":3,"excluded_parcel":1,"not_in_current_pluto":1,"invalid_bbl":1})
         self.assertEqual(self.con.sql("SELECT has_nb_filing,nb_job_count,latest_nb_filing_status FROM manhattan_parcels_with_dob WHERE bbl='1000010005'").fetchone(), (False,0,None))
+        self.assertEqual(self.con.sql("SELECT latitude,longitude FROM manhattan_parcels_clean WHERE bbl='1000010005'").fetchone(), (None,None))
+        self.assertEqual(self.con.sql("SELECT latitude,longitude FROM manhattan_far_ranking WHERE bbl='1000010001' LIMIT 1").fetchone(), (40.75,-73.98))
         # Query examples in the app and report must remain executable.
         for q in self.cfg.get("report", []):
             self.con.sql(q["sql"]).fetchall()

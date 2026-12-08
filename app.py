@@ -21,6 +21,7 @@ import duckdb
 import pandas as pd
 import requests
 import streamlit as st
+from app_visuals import map_points
 
 DATABASE = "course"   # where pipeline.py publishes: course.main.<table>
 
@@ -254,7 +255,7 @@ def chart_for(df):
     if df is None or len(df) < 2:
         return None
     df = df.copy()
-    nums = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c])]
+    nums = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c]) and c.lower() not in ("latitude", "longitude", "lat", "lon", "lng", "bbl", "bin", "block", "lot", "screening_rank")]
     dates = []
     for c in df.columns:
         if c in nums:
@@ -347,10 +348,21 @@ for item in st.session_state.history:
     st.subheader(item["question"])
     if item["status"] == "ok":
         st.success(item["text"])
-        pic = chart_for(item.get("rows"))
-        if pic is not None:
-            st.altair_chart(pic)
-            st.caption("Chart drawn from the rows below, not by the AI.")
+        points = map_points(item.get("rows"))
+        if points is not None:
+            if points.empty:
+                st.info("These results have no valid map coordinates. The table remains available below.")
+            else:
+                st.map(points, latitude="latitude", longitude="longitude")
+                st.caption(f"{len(points)} distinct locations from {len(item['rows'])} returned rows. "
+                           f"Results are limited to {MAX_ROWS} rows; this is not a complete inventory. "
+                           "Points are approximate tax-lot locations, not boundaries. "
+                           "Missing or invalid coordinates are omitted from the map.")
+        else:
+            pic = chart_for(item.get("rows"))
+            if pic is not None:
+                st.altair_chart(pic)
+                st.caption("Chart drawn from the rows below, not by the AI.")
     elif item["status"] == "cannot":
         st.warning("This data can't answer that. " + item["text"])
     else:

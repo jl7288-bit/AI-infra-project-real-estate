@@ -141,3 +141,8 @@ Legacy BIS, pre-filing drafts, permit records, zoning diagrams, and air-rights a
 Examples: Which screened parcels have NB filings? What statuses are reported for a given BBL? How many distinct NB jobs match retained parcels? Why was a parcel excluded?
 
 The exact normalized address BODY OF WATER is also excluded because the live PLUTO snapshot contains a water-labeled lot not captured by the two classification codes. This rule does not match ordinary street names containing WATER.
+
+## Maps and charts
+The clean, enriched, FAR comparison, and ranking tables include latitude and longitude (DOUBLE): WGS84 approximate tax-lot location from PLUTO. Coordinates outside the broad NYC envelope (40.45–40.95 latitude, -74.30–-73.65 longitude), missing values, and failed numeric conversions become NULL as a pair; the parcel is retained. This is a point map, not a parcel-boundary map.
+For map questions return latitude, longitude, bbl and address, one row per parcel. Maps show only returned rows (at most 200), omit invalid coordinates and combine identical coordinate pairs into one point. Always retain SQL, result table and explanation. No coordinates are inferred from address text.
+Bar charts compare returned categories and line charts use returned date measures. For distinct filing trends, first group by job_filing_number using MIN(filing_date), then aggregate by month; this counts each filing ID once using its first observed source filing date, not a status update or construction date. PLUTO is a single snapshot and cannot support historical FAR changes.
