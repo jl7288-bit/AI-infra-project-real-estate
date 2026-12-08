@@ -22,6 +22,7 @@ import pandas as pd
 import requests
 import streamlit as st
 from app_visuals import map_points
+from site_screen_ui import render_site_screen
 
 DATABASE = "course"   # where pipeline.py publishes: course.main.<table>
 
@@ -290,7 +291,7 @@ st.title(settings.get("title", "Ask the data"))
 if settings.get("description"):
     st.write(settings["description"])
 
-missing = [n for n in ("MOTHERDUCK_TOKEN", "GEMINI_API_KEY") if not secret(n)]
+missing = [n for n in ("MOTHERDUCK_TOKEN",) if not secret(n)]
 if missing:
     st.error("Missing secret: " + ", ".join(missing) + ". On Streamlit Cloud: share.streamlit.io → "
              "your app's ⋮ → Settings → Secrets. In a Codespace: add it as a Codespaces secret, then restart.")
@@ -324,6 +325,21 @@ with st.sidebar:
             st.markdown(DICTIONARY)
     st.caption(f"AI model: {st.session_state.get('model_used', MODELS[0])}. Free tier: questions "
                "and table descriptions are sent to Google. Public data only.")
+
+view = st.radio("Explore", ("Site screening", "Ask the data"), horizontal=True)
+if view == "Site screening":
+    con = database().cursor()
+    try:
+        render_site_screen(con)
+    except duckdb.Error:
+        st.error("The parcel screening tables could not be queried. Check the latest data refresh.")
+    finally:
+        con.close()
+    st.stop()
+
+if not secret("GEMINI_API_KEY"):
+    st.error("Add GEMINI_API_KEY to the app's secrets to use Ask the data.")
+    st.stop()
 
 if "history" not in st.session_state:
     st.session_state.history = []

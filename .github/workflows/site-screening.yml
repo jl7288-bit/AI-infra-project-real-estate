@@ -1,0 +1,63 @@
+name: Site screening checks
+on:
+  push:
+    branches: [main, codex/parcel-due-diligence]
+    paths: ["app.py", "app.toml", "site_screen*.py", "tests/test_site_screen.py", ".github/workflows/site-screening.yml"]
+
+jobs:
+  site-screening:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "duckdb>=1.5,<2" "pandas>=2.2,<4" "streamlit>=1.40,<2"
+      - name: Validate app and test screening queries
+        run: |
+          python -m py_compile app.py site_screen.py site_screen_ui.py
+          python -c 'import tomllib; tomllib.load(open("app.toml", "rb"))'
+          python -m unittest discover -s tests -p test_site_screen.py -v
+      - name: Check against published data and render the screening view
+        env:
+          motherduck_token: ${{ secrets.MOTHERDUCK_TOKEN }}
+        run: |
+          python - <<'PY'
+          import duckdb
+          from streamlit.testing.v1 import AppTest
+          from site_screen import USE_SCENARIOS, candidate_rows, nearby_rows
+          with duckdb.connect("md:course") as con:
+              for scenario in USE_SCENARIOS:
+                  rows = candidate_rows(con, scenario, True)
+                  assert not rows.empty and not rows.has_nb_filing.any(), scenario
+                  assert (rows.far_gap > 0).all(), scenario
+                  print(f"{scenario}: {len(rows)} positive-gap candidates")
+              for subject in candidate_rows(con, "commercial", True).itertuples():
+                  cases = nearby_rows(con, subject.bbl, 500, 24)
+                  if not cases.empty:
+                      break
+              assert not cases.empty, "Expected at least one shortlist parcel with nearby filings"
+              assert (cases.bbl != subject.bbl).all()
+              assert (cases.distance_m <= 500).all()
+              print(f"Commercial example: {subject.address}, BBL {subject.bbl}; "
+                    f"built FAR {subject.builtfar:.2f}, reference FAR {subject.reference_far:.2f}, "
+                    f"gap {subject.far_gap:.2f}; {len(cases)} nearby filings")
+          app = AppTest.from_string("""
+          import duckdb
+          from site_screen_ui import render_site_screen
+          with duckdb.connect("md:course") as con:
+              render_site_screen(con)
+          """).run(timeout=60)
+          assert not app.exception, [x.message for x in app.exception]
+          assert [metric.label for metric in app.metric] == [
+              "Lot area", "Built FAR", "Reference FAR", "FAR gap"
+          ]
+          assert len(app.dataframe) >= 1
+          app.selectbox[0].set_value("commercial").run(timeout=60)
+          app.selectbox[3].set_value(subject.bbl).run(timeout=60)
+          assert not app.exception, [x.message for x in app.exception]
+          assert len(app.dataframe) == 2
+          assert app.metric[3].value == f"+{subject.far_gap:,.2f}"
+          print("Parcel metrics, candidate list and nearby filing results rendered")
+          PY
