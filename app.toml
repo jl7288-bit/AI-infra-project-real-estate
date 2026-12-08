@@ -18,9 +18,19 @@ examples = [
   "How many Manhattan parcels are in the dataset, and which PLUTO version is used?",
   "How many parcels have a positive FAR gap under each use scenario?",
   "Which three parcels rank highest by area proxy within each use scenario?",
-  "Which positive-FAR-gap parcels have DOB NOW New Building filings, and what are their filing statuses?"
+  "Which positive-FAR-gap parcels have DOB NOW New Building filings, and what are their filing statuses?",
+  "Show a map of the top 50 residential FAR-gap parcels with New Building filings.",
+  "How many distinct New Building filings were filed each month in 2026?"
 ]
 extra_instructions = """
+For map/location questions, SELECT latitude and longitude from the parcel tables, plus bbl and address.
+Use one row per parcel and a deterministic ORDER BY; the app maps only the returned rows (maximum 200).
+Coordinates are approximate PLUTO tax-lot points, not building footprints or parcel boundaries.
+Do not invent coordinates or average coordinates for group totals. Missing coordinates remain NULL.
+For monthly filing trends, first group by job_filing_number and use MIN(filing_date) as its first observed filing date; then group by date_trunc(\'month\', first_filing_date), COUNT(*), and ORDER BY month.
+For group comparisons return a descriptive category and numeric measure; for trends return a date and numeric measure.
+Avoid returning numeric identifiers or ranks as chart measures.
+
 Use manhattan_parcels_with_dob for one row per screened parcel with DOB flags.
 has_nb_filing means at least one matching New Building filing, not active construction.
 nb_job_count counts distinct job numbers; nb_filing_count counts DISTINCT filing numbers.

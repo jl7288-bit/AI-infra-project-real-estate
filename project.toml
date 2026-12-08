@@ -27,7 +27,7 @@ type = "socrata"                # "socrata" for NYC Open Data and most city port
 url = "https://data.cityofnewyork.us/resource/64uk-42ks.json"
 
 # The columns to keep (use the names that --preview shows you)
-columns = ["bbl", "borough", "address", "landuse", "bldgclass", "plutomapid", "zonedist1", "lotarea", "bldgarea", "builtfar", "residfar", "commfar", "facilfar", "landmark", "histdist", "version"]
+columns = ["bbl", "borough", "address", "landuse", "bldgclass", "plutomapid", "latitude", "longitude", "zonedist1", "lotarea", "bldgarea", "builtfar", "residfar", "commfar", "facilfar", "landmark", "histdist", "version"]
 # Optional: only some rows. Leave as "" to take everything.
 filter = "borough = 'MN'"
 
@@ -185,6 +185,12 @@ SELECT CAST(CAST(bbl AS BIGINT) AS VARCHAR) AS bbl, borough,
     NULLIF(trim(CAST(address AS VARCHAR)), '') AS address, TRY_CAST(landuse AS INTEGER) AS landuse,
     NULLIF(upper(trim(CAST(bldgclass AS VARCHAR))), '') AS bldgclass,
     TRY_CAST(plutomapid AS INTEGER) AS plutomapid,
+    CASE WHEN TRY_CAST(latitude AS DOUBLE) BETWEEN 40.45 AND 40.95
+      AND TRY_CAST(longitude AS DOUBLE) BETWEEN -74.30 AND -73.65
+      THEN TRY_CAST(latitude AS DOUBLE) END AS latitude,
+    CASE WHEN TRY_CAST(latitude AS DOUBLE) BETWEEN 40.45 AND 40.95
+      AND TRY_CAST(longitude AS DOUBLE) BETWEEN -74.30 AND -73.65
+      THEN TRY_CAST(longitude AS DOUBLE) END AS longitude,
     NULLIF(upper(trim(zonedist1)), '') AS zonedist1,
     TRY_CAST(lotarea AS DOUBLE) AS lotarea, TRY_CAST(bldgarea AS DOUBLE) AS bldgarea,
     TRY_CAST(builtfar AS DOUBLE) AS builtfar, TRY_CAST(residfar AS DOUBLE) AS residfar,
@@ -249,7 +255,7 @@ name = "manhattan_far_ranking"
 sql = """
 SELECT row_number() OVER (PARTITION BY use_type, version
     ORDER BY positive_gap_area_proxy_sqft DESC NULLS LAST, far_gap DESC, bbl) AS screening_rank,
-    bbl, address, landuse, zonedist1, use_type, lotarea, builtfar, reference_far,
+    bbl, address, latitude, longitude, landuse, zonedist1, use_type, lotarea, builtfar, reference_far,
     far_gap, positive_gap_area_proxy_sqft, landmark, histdist, version, retrieved_at,
     has_nb_filing, nb_job_count, nb_filing_count, latest_nb_filing_date,
     latest_nb_filing_number, latest_nb_filing_status
@@ -356,3 +362,7 @@ sql = "SELECT has_nb_filing, count(*) AS parcels FROM manhattan_parcels_with_dob
 [[report]]
 question = "How many DOB source records and distinct filing identifiers were downloaded?"
 sql = "SELECT count(*) AS source_records, count(DISTINCT job_filing_number) AS distinct_filings FROM manhattan_dob_new_buildings"
+
+[[report]]
+question = "How many screened parcels have usable map coordinates?"
+sql = "SELECT count(*) AS parcels, count(latitude) AS mappable_parcels FROM manhattan_parcels_clean"
