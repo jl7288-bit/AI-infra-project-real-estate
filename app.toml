@@ -12,10 +12,10 @@
 # What people see at the top of your app
 title = "Manhattan Property Screening"
 
-description = "Explore Manhattan parcels, compare reference and existing FAR, and investigate preliminary redevelopment indicators. FAR gaps are not verified available or transferable air rights."
+description = "Screen Manhattan parcels by FAR scenario, then review New Building filings on or near a target lot."
 
 examples = [
-  "How many Manhattan parcels are in the dataset, and which PLUTO version is used?",
+  "What are the five most recent New Building filings in Manhattan? Show the address, filing number, filing date, and reported status. Use distinct filing IDs.",
   "How many parcels have a positive FAR gap under each use scenario?",
   "Which three parcels rank highest by area proxy within each use scenario?",
   "Which positive-FAR-gap parcels have DOB NOW New Building filings, and what are their filing statuses?",
@@ -38,6 +38,7 @@ DOB detail tables preserve duplicate source records. COUNT(*) is source rows, no
 Conflicting source statuses are explicitly labeled; do not choose one or infer which is current.
 latest_nb_filing_status belongs to the most recently FILED record, not a consolidated project status.
 Use manhattan_dob_new_buildings for all downloaded New Building filing details.
+For recent-filing lists, group by job_filing_number, use MIN(filing_date) as the first observed date, label conflicting statuses, and sort by date descending and job_filing_number. Keep these lists as tables unless a chart was requested.
 Use manhattan_dob_nb_match_audit for matched, excluded_parcel, invalid_bbl, and not_in_current_pluto records.
 A false has_nb_filing means no match in this DOB NOW snapshot, not no development plan.
 Legacy BIS, pre-filing records, permits, plans, and air-rights transactions are not integrated.
