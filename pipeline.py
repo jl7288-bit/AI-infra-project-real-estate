@@ -288,7 +288,7 @@ def preview(settings):
     src = settings["source"]
     log("preview", f"asking {src.get('url', src.get('indicator'))} for a sample")
     if src["type"] == "socrata":
-        df = EXTRACTORS["socrata"]({**src, "max_rows": 5})
+        df = EXTRACTORS["socrata"]({**src, "max_rows": 5, "require_complete": False})
     else:
         df = EXTRACTORS[src["type"]](src).head(5)
     print("\nColumns (use these names in project.toml):")
