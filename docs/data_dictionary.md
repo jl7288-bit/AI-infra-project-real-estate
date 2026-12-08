@@ -15,7 +15,7 @@ Column types below describe the transformation SQL. Examples illustrate individu
 **Table name on MotherDuck:** `course.main.manhattan_parcels_clean`
 **One row is:** One Manhattan tax lot identified by its normalized BBL.
 **Source:** The filtered PLUTO API snapshot described above.
-**Removed on purpose:** Other boroughs are excluded. Water lots (`BldgClass = Z6` or `PLUTOMapID = 4`) and parking facilities (`LandUse = 10`) are removed. Parks, small lots, and high-built-FAR parcels remain. Missing classification alone does not exclude a parcel. This does not clip water portions from partially submerged lots. Blank text and unsuccessful numeric conversions become NULL.
+**Removed on purpose:** Other boroughs are excluded. Water lots (`BldgClass = Z6`, `PLUTOMapID = 4`, or normalized address exactly `BODY OF WATER`) and parking facilities (`LandUse = 10`) are removed. Parks, small lots, and high-built-FAR parcels remain. Missing classification alone does not exclude a parcel. This does not clip water portions from partially submerged lots. Blank text and unsuccessful numeric conversions become NULL.
 
 | Column | Type | What it means | Units or allowed values | Example |
 |---|---|---|---|---|
@@ -139,3 +139,5 @@ Use this table to assess match coverage. Do not drop or silently reassign unmatc
 No match means no matching record in this DOB NOW snapshot, NOT no planned development.
 Legacy BIS, pre-filing drafts, permit records, zoning diagrams, and air-rights agreements are not included. A New Building filing does not establish construction commencement, current permit validity, ownership, buildability, or transferable air rights. Proposed floors or areas are not subtracted from the PLUTO FAR proxy.
 Examples: Which screened parcels have NB filings? What statuses are reported for a given BBL? How many distinct NB jobs match retained parcels? Why was a parcel excluded?
+
+The exact normalized address BODY OF WATER is also excluded because the live PLUTO snapshot contains a water-labeled lot not captured by the two classification codes. This rule does not match ordinary street names containing WATER.

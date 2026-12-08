@@ -46,7 +46,7 @@ Do not add counts across scenarios as if they were unique parcels.
 A positive far_gap is reference_far minus builtfar.
 It is a screening indicator, not verified available or transferable air rights.
 The area proxy is not confirmed buildable floor area.
-Water lots (BldgClass Z6 or PLUTOMapID 4) and parking facilities (LandUse 10) are excluded from clean parcels and FAR results. Parks remain included. Do not describe rankings as verified opportunities.
+Water lots (BldgClass Z6, PLUTOMapID 4, or address exactly BODY OF WATER) and parking facilities (LandUse 10) are excluded from clean parcels and FAR results. Parks remain included. Do not describe rankings as verified opportunities.
 
 For the top three parcels per scenario, use manhattan_far_ranking,
 filter screening_rank <= 3, and order by use_type, screening_rank.

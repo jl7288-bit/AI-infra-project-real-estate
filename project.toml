@@ -170,12 +170,12 @@ SELECT CAST(CAST(bbl AS BIGINT) AS VARCHAR) AS bbl, address,
  upper(trim(CAST(bldgclass AS VARCHAR))) AS bldgclass, TRY_CAST(plutomapid AS INTEGER) AS plutomapid,
  concat_ws('; ',
  CASE WHEN TRY_CAST(landuse AS INTEGER) = 10 THEN 'parking_facility' END,
- CASE WHEN upper(trim(CAST(bldgclass AS VARCHAR))) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4
+ CASE WHEN upper(trim(CAST(bldgclass AS VARCHAR))) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4 OR upper(trim(CAST(address AS VARCHAR))) = 'BODY OF WATER'
       THEN 'water' END) AS exclusion_reason,
  version
 FROM raw
 WHERE TRY_CAST(landuse AS INTEGER) = 10
- OR upper(trim(CAST(bldgclass AS VARCHAR))) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4
+ OR upper(trim(CAST(bldgclass AS VARCHAR))) = 'Z6' OR TRY_CAST(plutomapid AS INTEGER) = 4 OR upper(trim(CAST(address AS VARCHAR))) = 'BODY OF WATER'
 """
 
 [[tables]]
@@ -329,7 +329,7 @@ sql = """SELECT abs((SELECT count(*) FROM raw) -
 [[post_checks]]
 name = "water and parking absent from screened parcels"
 sql = """SELECT count(*) FROM manhattan_parcels_clean
- WHERE landuse = 10 OR bldgclass = 'Z6' OR plutomapid = 4"""
+ WHERE landuse = 10 OR bldgclass = 'Z6' OR plutomapid = 4 OR upper(trim(address)) = 'BODY OF WATER'"""
 
 [[post_checks]]
 name = "three scenarios per retained parcel"

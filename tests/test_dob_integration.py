@@ -17,13 +17,14 @@ class IntegrationTests(unittest.TestCase):
                     builtfar="1", residfar="6", commfar="2", facilfar="6",
                     landmark=None, histdist=None, version="test")
         lots = []
-        for i in range(1, 7):
+        for i in range(1, 8):
             lots.append(dict(base, bbl=f"100001000{i}"))
         lots[1]["landuse"] = "10"
         lots[2]["bldgclass"] = "Z6"
         lots[3]["plutomapid"] = "4"
         lots[4].update(landuse=None, bldgclass=None, plutomapid=None)
         lots[5].update(landuse="09", bldgclass="Q1")
+        lots[6]["address"] = "BODY OF WATER"
         pipeline.load(self.con, pd.DataFrame(lots))
         dob = dict(borough="Manhattan", block="00001", lot="0001",
                    bin="1000001", job_type="New Building", house_no="1",
@@ -45,7 +46,7 @@ class IntegrationTests(unittest.TestCase):
         pipeline.transform(self.con, self.cfg["tables"])
         pipeline.validate(self.con, self.cfg["post_checks"], require_raw=False)
         self.assertEqual(self.con.sql("SELECT count(*) FROM manhattan_parcels_clean").fetchone()[0], 3)
-        self.assertEqual(self.con.sql("SELECT count(*) FROM manhattan_parcel_exclusions").fetchone()[0], 3)
+        self.assertEqual(self.con.sql("SELECT count(*) FROM manhattan_parcel_exclusions").fetchone()[0], 4)
         self.assertEqual(self.con.sql("SELECT nb_filing_count,nb_job_count,latest_nb_filing_status FROM manhattan_parcels_with_dob WHERE bbl='1000010001'").fetchone(), (3,2,"Submitted"))
         self.assertEqual(self.con.sql("SELECT count(*) FROM manhattan_far_comparison").fetchone()[0], 9)
         self.assertEqual(self.con.sql("SELECT sum(positive_gap_area_proxy_sqft) FROM manhattan_far_comparison WHERE use_type='residential'").fetchone()[0], 15000)
